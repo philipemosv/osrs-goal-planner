@@ -1,4 +1,4 @@
-# OSRS Goal Planner (plugin RuneLite)
+# Burnout-Free Planner (plugin RuneLite)
 
 Agenda semanal anti-burnout, objetivos com progresso automático, streak, vales de pulo e recompensas.
 Somente leitura e sugestão: o plugin não envia input, menus nem chat para o jogo.
@@ -18,7 +18,7 @@ export JAVA_HOME=/caminho/para/jdk-17
 Conta Jagex: o cliente de dev precisa do fluxo descrito em
 https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts.
 
-No cliente: ícone de alvo na barra lateral → painel. Configurações em *Goal Planner* (lista de plugins).
+No cliente: ícone de alvo na barra lateral → painel. Configurações em *Burnout-Free Planner* (lista de plugins).
 
 ## Estrutura
 

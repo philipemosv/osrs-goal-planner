@@ -81,7 +81,7 @@ import net.runelite.http.api.item.ItemPrice;
  */
 @Slf4j
 @PluginDescriptor(
-	name = "Goal Planner",
+	name = "Burnout-Free Planner",
 	description = "Agenda semanal anti-burnout, objetivos com progresso automático, streak e recompensas",
 	tags = {"goals", "planner", "schedule", "burnout", "progress"}
 )
@@ -135,7 +135,7 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 	{
 		panel = new GoalPlannerPanel(this);
 		navButton = NavigationButton.builder()
-			.tooltip("Goal Planner")
+			.tooltip("Burnout-Free Planner")
 			.icon(Icons.target(16))
 			.priority(7)
 			.panel(panel)
@@ -429,7 +429,7 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 		if (BurnoutAdvisor.colosseumLimitReached(a, limits) && !a.isAttemptLimitNotified())
 		{
 			a.setAttemptLimitNotified(true);
-			String msg = "Goal Planner: " + a.getColosseumAttempts() + " tentativas de Colosseum nesta sessão. Hora de pausar.";
+			String msg = "Burnout-Free Planner: " + a.getColosseumAttempts() + " tentativas de Colosseum nesta sessão. Hora de pausar.";
 			chat(msg);
 			if (config.notifyAttemptLimit())
 			{
@@ -444,7 +444,7 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 		if (a != null && !a.isOvertimeNotified() && a.isOvertime(System.currentTimeMillis()))
 		{
 			a.setOvertimeNotified(true);
-			String msg = "Goal Planner: a sessão passou da duração alvo (" + a.getTargetMinutes() + " min).";
+			String msg = "Burnout-Free Planner: a sessão passou da duração alvo (" + a.getTargetMinutes() + " min).";
 			chat(msg);
 			if (config.notifyOvertime())
 			{
@@ -696,7 +696,7 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 			boolean loggedIn = client.getGameState() == GameState.LOGGED_IN;
 			if (loggedIn)
 			{
-				r.getMessages().forEach(m -> chat("Goal Planner: " + m));
+				r.getMessages().forEach(m -> chat("Burnout-Free Planner: " + m));
 			}
 			if (!loggedIn || !r.isOk() || r.getMessages().size() > 1)
 			{

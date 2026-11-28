@@ -74,7 +74,7 @@ public class GoalPlannerPanel extends PluginPanel
 
 		if (!model.isHasProfile())
 		{
-			content.add(header("Goal Planner"));
+			content.add(header("Burnout-Free Planner"));
 			content.add(muted("Faça login para carregar seu plano."));
 			revalidate();
 			repaint();
@@ -265,7 +265,7 @@ public class GoalPlannerPanel extends PluginPanel
 
 		JButton remove = button("x", () -> {
 			int ok = JOptionPane.showConfirmDialog(this, "Remover objetivo \"" + g.getGoal().getName() + "\"?",
-				"Goal Planner", JOptionPane.YES_NO_OPTION);
+				"Burnout-Free Planner", JOptionPane.YES_NO_OPTION);
 			if (ok == JOptionPane.YES_OPTION)
 			{
 				actions.removeGoal(g.getGoal().getId());
@@ -410,7 +410,7 @@ public class GoalPlannerPanel extends PluginPanel
 
 	public void showMessage(String message)
 	{
-		SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, message, "Goal Planner", JOptionPane.INFORMATION_MESSAGE));
+		SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, message, "Burnout-Free Planner", JOptionPane.INFORMATION_MESSAGE));
 	}
 
 	// ------------------------------------------------------------------ widgets
