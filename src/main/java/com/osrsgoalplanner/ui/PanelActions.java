@@ -1,6 +1,7 @@
 package com.osrsgoalplanner.ui;
 
 import com.osrsgoalplanner.domain.GoalType;
+import com.osrsgoalplanner.domain.PlannedSession;
 import com.osrsgoalplanner.domain.SwapOption;
 import java.util.List;
 
@@ -11,6 +12,10 @@ public interface PanelActions
 {
 	void start(int index);
 
+	void pause();
+
+	void resume();
+
 	void complete(int index);
 
 	void skip(int index, boolean useToken);
@@ -18,6 +23,10 @@ public interface PanelActions
 	List<SwapOption> swapOptions(int index);
 
 	void swap(int index, SwapOption option);
+
+	void undoSkip(int index);
+
+	void changeActivity(int index, PlannedSession replacement);
 
 	void claimReward(String name);
 

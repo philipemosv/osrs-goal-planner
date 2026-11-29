@@ -33,7 +33,11 @@ class SessionTimerInfoBox extends InfoBox
 	public Color getTextColor()
 	{
 		ActiveSession a = active.get();
-		return a != null && a.isOvertime(System.currentTimeMillis()) ? Color.RED : Color.WHITE;
+		if (a == null)
+		{
+			return Color.WHITE;
+		}
+		return a.isOvertime(System.currentTimeMillis()) ? Color.RED : a.isPaused() ? Color.YELLOW : Color.WHITE;
 	}
 
 	@Override
@@ -45,7 +49,7 @@ class SessionTimerInfoBox extends InfoBox
 			return null;
 		}
 		String target = a.getTargetMinutes() > 0 ? a.getTargetMinutes() + " min" : "sem alvo";
-		return a.getType().getLabel() + ": " + a.getActivity() + "</br>Alvo: " + target;
+		return a.getType().getLabel() + ": " + a.getActivity() + "</br>Alvo: " + target + (a.isPaused() ? "</br>Pausada" : "");
 	}
 
 	@Override

@@ -36,6 +36,9 @@ No cliente: ícone de alvo na barra lateral → painel. Configurações em *Burn
 | Vales | +1 por semana (seg–dom) com tudo resolvido e nenhum pulo sem vale; máximo 3 |
 | Pular | a sessão vai para o próximo dia da semana com sessão de prioridade menor (nunca ocupa REST, nunca adiciona carga); a sessão deslocada sai |
 | Trocar | troca com qualquer sessão pendente mais tarde na mesma semana |
+| Pausar / Retomar | o tempo pausado não conta nem dispara o aviso; pausa sozinho no logout e ao fechar o cliente, e só retoma pelo botão |
+| Desfazer pulo | restaura streak, vale, pontos e a semana; só o último pulo de hoje, enquanto nenhuma outra ação o invalidar |
+| Outra atividade | substitui uma sessão pendente só naquele dia (não aceita REST); não mexe na agenda nem no streak |
 | Colosseum | conta tentativas (início de run por mensagem de wave, ou morte na região 7216); aviso/notificação ao atingir o limite (padrão 3) |
 | Tempo | infobox fica vermelha e notifica ao passar da duração alvo |
 | Skill AFK | ao concluir, registra a skill que mais ganhou XP; sugere trocar após 3 sessões seguidas na mesma |

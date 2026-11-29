@@ -3,6 +3,8 @@ package com.osrsgoalplanner.ui;
 import com.osrsgoalplanner.domain.DayNames;
 import com.osrsgoalplanner.domain.GoalProgress;
 import com.osrsgoalplanner.domain.GoalType;
+import com.osrsgoalplanner.domain.PlannedSession;
+import com.osrsgoalplanner.domain.SessionType;
 import com.osrsgoalplanner.domain.SwapOption;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -22,7 +24,9 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
+import javax.swing.JSpinner;
 import javax.swing.JTextField;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
@@ -214,24 +218,51 @@ public class GoalPlannerPanel extends PluginPanel
 			JPanel buttons = new JPanel(new GridLayout(2, 2, 3, 3));
 			buttons.setOpaque(false);
 			buttons.setAlignmentX(Component.LEFT_ALIGNMENT);
-			JButton start = button("Iniciar", () -> actions.start(s.getIndex()));
-			start.setEnabled(s.getStatus() == PanelModel.Status.PENDING);
-			buttons.add(start);
+			if (s.getStatus() == PanelModel.Status.PENDING)
+			{
+				buttons.add(button("Iniciar", () -> actions.start(s.getIndex())));
+			}
+			else if (s.isPaused())
+			{
+				buttons.add(button("Retomar", actions::resume));
+			}
+			else
+			{
+				buttons.add(button("Pausar", actions::pause));
+			}
 			buttons.add(button("Concluir", () -> actions.complete(s.getIndex())));
 			buttons.add(button("Pular", () -> onSkip(s)));
 			buttons.add(button("Trocar", () -> onSwap(s)));
 			card.add(Box.createVerticalStrut(4));
 			card.add(buttons);
+			card.add(Box.createVerticalStrut(3));
+			card.add(wide(button("Outra atividade", () -> onChangeActivity(s))));
+		}
+		else if (s.isUndoable())
+		{
+			card.add(Box.createVerticalStrut(4));
+			card.add(wide(button("Desfazer pulo", () -> actions.undoSkip(s.getIndex()))));
 		}
 		return card;
 	}
 
+	private static JPanel wide(JButton button)
+	{
+		JPanel p = new JPanel(new GridLayout(1, 1));
+		p.setOpaque(false);
+		p.setAlignmentX(Component.LEFT_ALIGNMENT);
+		p.add(button);
+		return p;
+	}
+
 	private String activeText(PanelModel.SessionView s)
 	{
-		long secs = Math.max(0, (System.currentTimeMillis() - s.getStartedAtMillis()) / 1000);
+		long secs = s.isPaused() ? s.getElapsedSeconds()
+			: Math.max(0, (System.currentTimeMillis() - s.getStartedAtMillis()) / 1000);
 		String elapsed = String.format("%d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60);
 		boolean over = s.getTargetMinutes() > 0 && secs > s.getTargetMinutes() * 60L;
-		return "<html><font color='" + (over ? "#ff6060" : "#50c878") + "'>Em andamento " + elapsed
+		return "<html><font color='" + (over ? "#ff6060" : s.isPaused() ? "#f0c040" : "#50c878") + "'>"
+			+ (s.isPaused() ? "Pausada " : "Em andamento ") + elapsed
 			+ (s.getTargetMinutes() > 0 ? " / " + s.getTargetMinutes() + " min" : "") + "</font></html>";
 	}
 
@@ -334,6 +365,31 @@ public class GoalPlannerPanel extends PluginPanel
 			useToken = answer == JOptionPane.YES_OPTION;
 		}
 		actions.skip(s.getIndex(), useToken);
+	}
+
+	private void onChangeActivity(PanelModel.SessionView s)
+	{
+		List<SessionType> types = new ArrayList<>();
+		JComboBox<String> type = new JComboBox<>();
+		for (SessionType t : SessionType.values())
+		{
+			if (t != SessionType.REST)
+			{
+				types.add(t);
+				type.addItem(t.getLabel() + " (" + t.getPoints() + " pts)");
+			}
+		}
+		JTextField activity = new JTextField();
+		JSpinner minutes = new JSpinner(new SpinnerNumberModel(Math.min(s.getTargetMinutes() > 0 ? s.getTargetMinutes() : 60, 600), 0, 600, 15));
+		Object[] form = {"Tipo", type, "Atividade (opcional)", activity, "Minutos (0 = sem alvo)", minutes,
+			"Vale só para hoje."};
+		int answer = JOptionPane.showConfirmDialog(this, form, "Outra atividade", JOptionPane.OK_CANCEL_OPTION,
+			JOptionPane.PLAIN_MESSAGE);
+		if (answer == JOptionPane.OK_OPTION)
+		{
+			actions.changeActivity(s.getIndex(), new PlannedSession(types.get(type.getSelectedIndex()),
+				activity.getText().trim(), (Integer) minutes.getValue()));
+		}
 	}
 
 	private void onSwap(PanelModel.SessionView s)

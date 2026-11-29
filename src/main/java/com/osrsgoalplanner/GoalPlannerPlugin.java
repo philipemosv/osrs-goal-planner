@@ -88,6 +88,7 @@ import net.runelite.http.api.item.ItemPrice;
 public class GoalPlannerPlugin extends Plugin implements PanelActions
 {
 	private static final int PANEL_REFRESH_TICKS = 3;
+	private static final int HEARTBEAT_SAVE_TICKS = 100; // about a minute
 
 	@Inject
 	private Client client;
@@ -127,6 +128,7 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 	private boolean questsDirty;
 	private boolean panelDirty;
 	private int ticksSinceRefresh;
+	private int ticksSinceHeartbeatSave;
 	private LocalDate lastDay;
 	private int lastRegion = -1;
 
@@ -179,6 +181,10 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 		snapshot = new GameSnapshot();
 		store.loadSnapshot(snapshot);
 		planner.prune(today());
+		if (planner.pauseAfterLoad(System.currentTimeMillis()))
+		{
+			save();
+		}
 		lastDay = today();
 		needsInitialRead = client.getGameState() == GameState.LOGGED_IN;
 		refreshPanel();
@@ -199,7 +205,12 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 		}
 		else if (e.getGameState() == GameState.LOGIN_SCREEN)
 		{
+			if (planner != null && planner.getActive() != null)
+			{
+				planner.getActive().pause(System.currentTimeMillis());
+			}
 			save();
+			refreshPanel();
 		}
 	}
 
@@ -247,6 +258,7 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 			panelDirty = true;
 		}
 		trackRegion();
+		heartbeat();
 		checkActiveSession();
 		updateInfoBox();
 
@@ -266,6 +278,11 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 		readQuests();
 		planner.seedGoalsIfNeeded(skillNames(), ItemID.INFERNAL_CAPE + "," + ItemID.INFERNAL_CAPE_TROUVER);
 		evaluateAchievements();
+
+		if (planner.getActive() != null && planner.getActive().isPaused())
+		{
+			chat("Burnout-Free Planner: sua sessão está pausada. Clique em Retomar quando estiver pronto.");
+		}
 
 		LocalDate today = today();
 		PlannerState state = planner.getState();
@@ -438,10 +455,25 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 		}
 	}
 
+	private void heartbeat()
+	{
+		ActiveSession a = planner.getActive();
+		if (a == null || a.isPaused())
+		{
+			return;
+		}
+		a.setLastSeenMillis(System.currentTimeMillis());
+		if (++ticksSinceHeartbeatSave >= HEARTBEAT_SAVE_TICKS)
+		{
+			ticksSinceHeartbeatSave = 0;
+			save();
+		}
+	}
+
 	private void checkActiveSession()
 	{
 		ActiveSession a = planner.getActive();
-		if (a != null && !a.isOvertimeNotified() && a.isOvertime(System.currentTimeMillis()))
+		if (a != null && !a.isPaused() && !a.isOvertimeNotified() && a.isOvertime(System.currentTimeMillis()))
 		{
 			a.setOvertimeNotified(true);
 			String msg = "Burnout-Free Planner: a sessão passou da duração alvo (" + a.getTargetMinutes() + " min).";
@@ -551,6 +583,33 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 	}
 
 	@Override
+	public void pause()
+	{
+		clientThread.invokeLater(() ->
+		{
+			if (planner != null)
+			{
+				afterAction(planner.pause(System.currentTimeMillis()));
+			}
+		});
+	}
+
+	@Override
+	public void resume()
+	{
+		clientThread.invokeLater(() ->
+		{
+			if (planner == null)
+			{
+				return;
+			}
+			afterAction(client.getGameState() == GameState.LOGGED_IN
+				? planner.resume(System.currentTimeMillis())
+				: ActionResult.fail("Entre no jogo para retomar a sessão."));
+		});
+	}
+
+	@Override
 	public void complete(int index)
 	{
 		clientThread.invokeLater(() ->
@@ -600,6 +659,30 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 			if (planner != null)
 			{
 				afterAction(planner.swap(today(), index, option.getDate(), option.getIndex()));
+			}
+		});
+	}
+
+	@Override
+	public void undoSkip(int index)
+	{
+		clientThread.invokeLater(() ->
+		{
+			if (planner != null)
+			{
+				afterAction(planner.undoSkip(today(), index));
+			}
+		});
+	}
+
+	@Override
+	public void changeActivity(int index, PlannedSession replacement)
+	{
+		clientThread.invokeLater(() ->
+		{
+			if (planner != null)
+			{
+				afterAction(planner.changeActivity(today(), index, replacement));
 			}
 		});
 	}
@@ -767,7 +850,9 @@ public class GoalPlannerPlugin extends Plugin implements PanelActions
 				+ " — " + s.getType().getPoints() + " pts";
 			sessions.add(new PanelModel.SessionView(i, s.getType().getLabel(), detail,
 				statusOf(today, i, isActive), s.getType() == SessionType.REST,
-				isActive ? active.getStartedAtMillis() : 0, s.getTargetMinutes(), counters));
+				isActive ? active.getStartedAtMillis() + active.getPausedMillis() : 0, s.getTargetMinutes(), counters,
+				planner.canUndoSkip(today, i), isActive && active.isPaused(),
+				isActive ? active.elapsedSeconds(now) : 0));
 		}
 
 		List<PanelModel.DayView> week = new ArrayList<>();

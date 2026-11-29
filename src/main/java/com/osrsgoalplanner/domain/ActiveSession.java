@@ -30,14 +30,52 @@ public class ActiveSession
 	 */
 	private Map<String, Long> xpAtStart = new HashMap<>();
 
+	/**
+	 * When the current pause began; 0 while running.
+	 */
+	private long pausedAtMillis;
+	/**
+	 * Total length of finished pauses.
+	 */
+	private long pausedMillis;
+	/**
+	 * Last time the player was seen in game with this session running. Lets us pause retroactively when the
+	 * client was closed without a logout.
+	 */
+	private long lastSeenMillis;
+
+	public boolean isPaused()
+	{
+		return pausedAtMillis > 0;
+	}
+
+	public void pause(long atMillis)
+	{
+		if (!isPaused())
+		{
+			pausedAtMillis = Math.max(atMillis, startedAtMillis + pausedMillis);
+		}
+	}
+
+	public void resume(long nowMillis)
+	{
+		if (isPaused())
+		{
+			pausedMillis += Math.max(0, nowMillis - pausedAtMillis);
+			pausedAtMillis = 0;
+			lastSeenMillis = nowMillis;
+		}
+	}
+
 	public long elapsedMinutes(long nowMillis)
 	{
-		return Math.max(0, (nowMillis - startedAtMillis) / 60_000L);
+		return elapsedSeconds(nowMillis) / 60L;
 	}
 
 	public long elapsedSeconds(long nowMillis)
 	{
-		return Math.max(0, (nowMillis - startedAtMillis) / 1000L);
+		long end = isPaused() ? pausedAtMillis : nowMillis;
+		return Math.max(0, (end - startedAtMillis - pausedMillis) / 1000L);
 	}
 
 	public boolean isOvertime(long nowMillis)

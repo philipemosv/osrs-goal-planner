@@ -340,4 +340,143 @@ public class PlannerServiceTest
 		assertTrue(state.getOverrides().isEmpty());
 		assertNull(planner.getActive());
 	}
+
+	@Test
+	public void undoSkipRestoresEverything()
+	{
+		planner.complete(MON, 0, 0, null);
+		PlannerState before = copy();
+		planner.skip(TUE, 0, false);
+		assertFalse(state.getOverrides().isEmpty());
+		assertTrue(planner.undoSkip(TUE, 0).isOk());
+		assertEquals(before, state);
+		assertFalse(planner.undoSkip(TUE, 0).isOk());
+	}
+
+	@Test
+	public void undoSkipRefundsTokenBonusAndPreviousOverride()
+	{
+		state.setSkipTokens(1);
+		state.setStreak(6);
+		state.setLastKeptDate(MON.toString());
+		planner.changeActivity(WED, 0, new PlannedSession(SessionType.MINIGAME, "Tempoross", 30));
+		PlannerState before = copy();
+		planner.skip(TUE, 0, true);
+		assertEquals(PlannerService.STREAK_BONUS_POINTS, state.getPoints());
+		assertTrue(planner.undoSkip(TUE, 0).isOk());
+		assertEquals(before, state);
+	}
+
+	@Test
+	public void undoSkipRevertsWeekAward()
+	{
+		for (LocalDate d = MON; d.isBefore(SUN); d = d.plusDays(1))
+		{
+			completeAll(d);
+		}
+		state.setSkipTokens(1);
+		PlannerState before = copy();
+		planner.skip(SUN, 0, true);
+		assertEquals(1, state.getAwardedWeeks().size());
+		assertTrue(planner.undoSkip(SUN, 0).isOk());
+		assertEquals(before, state);
+	}
+
+	@Test
+	public void undoWithoutUndoDataOnSundayAllowsCompleting()
+	{
+		planner.skip(SUN, 0, false);
+		state.setSkipUndo(null); // skipped by a version that did not record undo data
+		assertTrue(planner.undoSkip(SUN, 0).isOk());
+		assertTrue(planner.complete(SUN, 0, 0, null).isOk());
+		assertEquals(1, planner.currentStreak(SUN));
+	}
+
+	@Test
+	public void undoRefusedWhenUnsafe()
+	{
+		planner.complete(MON, 0, 0, null);
+		assertFalse(planner.undoSkip(MON, 0).isOk()); // completed, not skipped
+		planner.skip(TUE, 0, false);
+		planner.complete(WED, 0, 0, null); // the moved session was done
+		assertFalse(planner.undoSkip(TUE, 0).isOk());
+	}
+
+	@Test
+	public void changeActivityAffectsOnlyThatDate()
+	{
+		planner.start(SUN, 0, 0, null);
+		assertTrue(planner.changeActivity(SUN, 0, new PlannedSession(SessionType.MINIGAME, "Tempoross", 60)).isOk());
+		assertNull(planner.getActive());
+		assertEquals("Tempoross", planner.sessionsFor(SUN).get(0).getActivity());
+		assertEquals(SessionType.SPEND_GP, planner.sessionsFor(SUN.plusWeeks(1)).get(0).getType());
+		assertEquals(10, planner.complete(SUN, 0, 0, null).getPointsGained());
+	}
+
+	@Test
+	public void changeActivityWorksOnEmptyDayAndRefusesRestOrResolved()
+	{
+		planner.setSchedule(new WeeklySchedule());
+		PlannedSession afk = new PlannedSession(SessionType.AFK_SKILL, "", 60);
+		assertFalse(planner.changeActivity(MON, 0, new PlannedSession(SessionType.REST, "", 0)).isOk());
+		assertFalse(planner.changeActivity(MON, 5, afk).isOk());
+		assertTrue(planner.changeActivity(MON, 0, afk).isOk());
+		planner.complete(MON, 0, 0, null);
+		assertFalse(planner.changeActivity(MON, 0, afk).isOk());
+	}
+
+	private static final long MIN = 60_000L;
+
+	@Test
+	public void pausedTimeDoesNotCount()
+	{
+		planner.start(SUN, 0, 1000 * MIN, null);
+		assertTrue(planner.pause(1010 * MIN).isOk());
+		assertFalse(planner.pause(1011 * MIN).isOk());
+		assertEquals(10, planner.getActive().elapsedMinutes(1500 * MIN));
+		assertFalse(planner.getActive().isOvertime(1500 * MIN)); // 45 min target
+		assertTrue(planner.resume(1500 * MIN).isOk());
+		assertFalse(planner.resume(1501 * MIN).isOk());
+		assertTrue(planner.pause(1505 * MIN).isOk());
+		assertTrue(planner.resume(1600 * MIN).isOk());
+		planner.complete(SUN, 0, 1607 * MIN, null);
+		assertEquals(22, planner.recordFor(SUN, 0).getMinutes());
+		assertFalse(planner.pause(1608 * MIN).isOk());
+	}
+
+	@Test
+	public void completingWhilePausedRecordsPlayedTime()
+	{
+		planner.start(SUN, 0, 1000 * MIN, null);
+		planner.pause(1010 * MIN);
+		planner.complete(SUN, 0, 2000 * MIN, null);
+		assertEquals(10, planner.recordFor(SUN, 0).getMinutes());
+	}
+
+	@Test
+	public void loadPausesAtLastSeenAndSurvivesJson()
+	{
+		planner.start(SUN, 0, 1000 * MIN, null);
+		state.getActive().setLastSeenMillis(1020 * MIN);
+		PlannerState loaded = copy();
+		PlannerService restored = new PlannerService(loaded, WeeklySchedule.seed());
+		assertTrue(restored.pauseAfterLoad(5000 * MIN));
+		assertFalse(restored.pauseAfterLoad(6000 * MIN));
+		assertEquals(20, restored.getActive().elapsedMinutes(7000 * MIN));
+	}
+
+	@Test
+	public void loadPausesOldSessionsNow()
+	{
+		planner.start(SUN, 0, 1000 * MIN, null);
+		state.getActive().setLastSeenMillis(0); // saved by a version without pause
+		assertTrue(planner.pauseAfterLoad(1030 * MIN));
+		assertEquals(30, planner.getActive().elapsedMinutes(9000 * MIN));
+	}
+
+	private PlannerState copy()
+	{
+		com.google.gson.Gson gson = new com.google.gson.Gson();
+		return gson.fromJson(gson.toJson(state), PlannerState.class).repair();
+	}
 }

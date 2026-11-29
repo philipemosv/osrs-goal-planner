@@ -37,12 +37,21 @@ public class PanelModel
 		String detail;
 		Status status;
 		boolean rest;
+		/**
+		 * Start shifted forward by finished pauses, so that now minus this is the played time.
+		 */
 		long startedAtMillis;
 		int targetMinutes;
 		/**
 		 * e.g. "Tentativas de Colosseum: 2/3", or null.
 		 */
 		String counters;
+		boolean undoable;
+		boolean paused;
+		/**
+		 * Elapsed time of the active session when the model was built; what a paused session shows.
+		 */
+		long elapsedSeconds;
 	}
 
 	@Value

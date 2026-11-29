@@ -114,9 +114,47 @@ public class PlannerService
 		a.setActivity(s.getActivity());
 		a.setTargetMinutes(s.getTargetMinutes());
 		a.setStartedAtMillis(nowMillis);
+		a.setLastSeenMillis(nowMillis);
 		a.setXpAtStart(xpNow == null ? new HashMap<>() : new HashMap<>(xpNow));
 		state.setActive(a);
 		return new ActionResult().message("Sessão iniciada: " + s.describe());
+	}
+
+	public synchronized ActionResult pause(long nowMillis)
+	{
+		ActiveSession a = state.getActive();
+		if (a == null || a.isPaused())
+		{
+			return ActionResult.fail("Não há sessão em andamento para pausar.");
+		}
+		a.pause(nowMillis);
+		return new ActionResult().message("Sessão pausada.");
+	}
+
+	public synchronized ActionResult resume(long nowMillis)
+	{
+		ActiveSession a = state.getActive();
+		if (a == null || !a.isPaused())
+		{
+			return ActionResult.fail("Não há sessão pausada.");
+		}
+		a.resume(nowMillis);
+		return new ActionResult().message("Sessão retomada.");
+	}
+
+	/**
+	 * Call after loading saved state: a session still running was cut off by closing the client, so it is paused
+	 * at the last moment the player was seen. Sessions saved before that was tracked are paused now.
+	 */
+	public synchronized boolean pauseAfterLoad(long nowMillis)
+	{
+		ActiveSession a = state.getActive();
+		if (a == null || a.isPaused())
+		{
+			return false;
+		}
+		a.pause(a.getLastSeenMillis() > 0 ? Math.min(a.getLastSeenMillis(), nowMillis) : nowMillis);
+		return true;
 	}
 
 	/**
@@ -143,6 +181,7 @@ public class PlannerService
 		}
 
 		String activity = activityOverride != null && !activityOverride.isEmpty() ? activityOverride : s.getActivity();
+		state.setSkipUndo(null);
 		int points = s.getType().getPoints();
 		ActionResult result = new ActionResult().points(points)
 			.message("Concluído: " + s.getType().getLabel() + " (+" + points + " pts)");
@@ -177,6 +216,26 @@ public class PlannerService
 			state.setActive(null);
 		}
 
+		SkipUndo undo = new SkipUndo();
+		undo.setDate(date.toString());
+		undo.setIndex(index);
+		undo.setStreak(state.getStreak());
+		undo.setLastKeptDate(state.getLastKeptDate());
+		int pointsBefore = state.getPoints();
+		int tokensBefore = state.getSkipTokens();
+		int weeksBefore = state.getAwardedWeeks().size();
+
+		ActionResult result = applySkip(date, index, s, useToken, undo);
+
+		undo.setPointsDelta(state.getPoints() - pointsBefore);
+		undo.setTokensDelta(state.getSkipTokens() - tokensBefore);
+		undo.setWeekAwarded(state.getAwardedWeeks().size() > weeksBefore);
+		state.setSkipUndo(undo);
+		return result;
+	}
+
+	private ActionResult applySkip(LocalDate date, int index, PlannedSession s, boolean useToken, SkipUndo undo)
+	{
 		ActionResult result = new ActionResult();
 		if (s.getType() == SessionType.REST)
 		{
@@ -202,9 +261,119 @@ public class PlannerService
 			state.setLastKeptDate(date.toString());
 			result.message("Sessão pulada sem vale: streak zerado. Amanhã recomeça!");
 		}
-		reorganizeAfterSkip(date, s, result);
+		reorganizeAfterSkip(date, s, result, undo);
 		checkWeekCompleted(date, result);
 		return result;
+	}
+
+	public synchronized boolean canUndoSkip(LocalDate date, int index)
+	{
+		SessionRecord r = recordFor(date, index);
+		if (r == null || r.getOutcome() != SessionRecord.Outcome.SKIPPED)
+		{
+			return false;
+		}
+		if (undoMatches(date, index))
+		{
+			LocalDate moved = state.getSkipUndo().getMovedDate() == null ? null
+				: LocalDate.parse(state.getSkipUndo().getMovedDate());
+			return moved == null || !hasRecords(moved);
+		}
+		// No undo data (skipped by an older version, or other actions came after): only safe when the skip
+		// used no token and cannot have moved anything to a later day.
+		if (r.isUsedToken())
+		{
+			return false;
+		}
+		LocalDate end = date.with(DayOfWeek.SUNDAY);
+		for (LocalDate d = date.plusDays(1); !d.isAfter(end); d = d.plusDays(1))
+		{
+			if (state.getOverrides().containsKey(d.toString()))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Reverts a skip and makes the session pending again. Without undo data the previous streak is unknown, so
+	 * it is left as is.
+	 */
+	public synchronized ActionResult undoSkip(LocalDate date, int index)
+	{
+		if (!canUndoSkip(date, index))
+		{
+			return ActionResult.fail("Não dá mais para desfazer esse pulo.");
+		}
+		if (undoMatches(date, index))
+		{
+			SkipUndo u = state.getSkipUndo();
+			state.setStreak(u.getStreak());
+			state.setLastKeptDate(u.getLastKeptDate());
+			state.setPoints(state.getPoints() - u.getPointsDelta());
+			state.setSkipTokens(state.getSkipTokens() - u.getTokensDelta());
+			if (u.isWeekAwarded())
+			{
+				state.getAwardedWeeks().remove(date.with(DayOfWeek.MONDAY).toString());
+			}
+			if (u.getMovedDate() != null)
+			{
+				if (u.getMovedOverride() == null)
+				{
+					state.getOverrides().remove(u.getMovedDate());
+				}
+				else
+				{
+					state.getOverrides().put(u.getMovedDate(), u.getMovedOverride());
+				}
+			}
+			state.setSkipUndo(null);
+		}
+		state.getHistory().remove(recordFor(date, index));
+		return new ActionResult().message("Pulo desfeito: a sessão está pendente de novo.");
+	}
+
+	private boolean undoMatches(LocalDate date, int index)
+	{
+		SkipUndo u = state.getSkipUndo();
+		return u != null && date.toString().equals(u.getDate()) && u.getIndex() == index;
+	}
+
+	private boolean hasRecords(LocalDate date)
+	{
+		return state.getHistory().stream().anyMatch(r -> date.toString().equals(r.getDate()));
+	}
+
+	/**
+	 * Replaces a pending session on this date only. The weekly schedule and the streak are untouched. REST is
+	 * refused, otherwise it would be a free skip that also pays points.
+	 */
+	public synchronized ActionResult changeActivity(LocalDate date, int index, PlannedSession replacement)
+	{
+		if (sessionAt(date, index) == null)
+		{
+			return ActionResult.fail("Sessão inexistente.");
+		}
+		if (isResolved(date, index))
+		{
+			return ActionResult.fail("Essa sessão já foi resolvida.");
+		}
+		if (replacement.getType() == SessionType.REST)
+		{
+			return ActionResult.fail("Para descansar, use Pular ou Trocar.");
+		}
+		List<PlannedSession> list = new ArrayList<>(sessionsFor(date));
+		list.set(index, replacement.copy());
+		state.getOverrides().put(date.toString(), list);
+		state.setSkipUndo(null);
+
+		ActiveSession active = state.getActive();
+		if (active != null && date.toString().equals(active.getDate()) && active.getIndex() == index)
+		{
+			state.setActive(null);
+		}
+		return new ActionResult().message("Hoje agora é " + replacement.describe() + ".");
 	}
 
 	/**
@@ -251,6 +420,7 @@ public class PlannerService
 		PlannedSession tmp = a.get(index);
 		a.set(index, b.get(otherIndex));
 		b.set(otherIndex, tmp);
+		state.setSkipUndo(null);
 		state.getOverrides().put(date.toString(), a);
 		state.getOverrides().put(otherDate.toString(), b);
 
@@ -349,7 +519,7 @@ public class PlannerService
 	 * priority (never a REST day). The displaced lower-priority session is dropped, so skipping never adds load
 	 * or eats a rest day. If nothing qualifies, the skipped session is simply dropped.
 	 */
-	void reorganizeAfterSkip(LocalDate date, PlannedSession skipped, ActionResult result)
+	private void reorganizeAfterSkip(LocalDate date, PlannedSession skipped, ActionResult result, SkipUndo undo)
 	{
 		LocalDate end = date.with(DayOfWeek.SUNDAY);
 		for (LocalDate d = date.plusDays(1); !d.isAfter(end); d = d.plusDays(1))
@@ -364,6 +534,8 @@ public class PlannerService
 				}
 				if (candidate.getType().getPriority() < skipped.getType().getPriority())
 				{
+					undo.setMovedDate(d.toString());
+					undo.setMovedOverride(state.getOverrides().get(d.toString()));
 					list.set(i, skipped.copy());
 					state.getOverrides().put(d.toString(), list);
 					result.message("Semana reorganizada: " + skipped.getType().getLabel() + " foi para "

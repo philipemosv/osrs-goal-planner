@@ -33,6 +33,10 @@ public class PlannerState
 	 */
 	private Map<String, List<PlannedSession>> overrides = new HashMap<>();
 	private ActiveSession active;
+	/**
+	 * Set by the latest skip; cleared by any later action that would make reverting it unsafe.
+	 */
+	private SkipUndo skipUndo;
 
 	private Set<String> achievements = new LinkedHashSet<>();
 	private boolean achievementsBaselined;
